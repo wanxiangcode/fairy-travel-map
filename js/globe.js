@@ -1,10 +1,17 @@
 // 3D 小星球：糖果色的国家，点击进入国家地图
 import { COUNTRIES } from './data.js';
+import { REGIONS, REGION_OF } from './regions.js';
 import { litIds } from './store.js';
 import { spotById } from './search.js';
 
 const PALETTE = ['#ffc9de', '#ffe3a3', '#c3f0d8', '#cfe0ff', '#e3d2ff', '#ffd5c2', '#d6f5b8', '#b9ecf2'];
 const regionName = new Intl.DisplayNames(['zh-CN'], { type: 'region' });
+
+// 国家代码 → 地图代码：中国、美国各一张，其余按地区（regions.js）
+export function mapKey(iso) {
+  if (iso === 'CN' || iso === 'TW' || iso === 'US') return iso === 'TW' ? 'CN' : iso;
+  return REGION_OF[iso] || null;
+}
 
 export function countryName(f) {
   const iso = f.properties.iso;
@@ -18,14 +25,17 @@ export function createGlobe(el, world, { onPick, onReady }) {
   // 台湾属于中国：在星球上与中国一起高亮、一起点击
   for (const f of world.features) if (f.properties.iso === 'TW') f.properties.iso = 'CN';
   const features = world.features.filter((f) => f.properties.iso !== 'AQ');
-  const isCN = (f) => f.properties.iso === 'CN';
-  const has = (f) => !!COUNTRIES[f.properties.iso];
-  const same = (a, b) => a === b || (isCN(a) && isCN(b));
+  const keyOf = (f) => mapKey(f.properties.iso);
+  const has = (f) => !!COUNTRIES[keyOf(f)];
+  // 同一张地图的国家一起高亮（整个欧洲、整个非洲……）
+  const same = (a, b) => a === b || (has(a) && keyOf(a) === keyOf(b));
   const GOLD = { CN: '#ffcf6e', US: '#ffb3c7' };
-  const color = (f) => GOLD[f.properties.iso] || PALETTE[hash(f.properties.iso + f.properties.en) % PALETTE.length];
-  // 已收录景点的国家：光环 + 漂浮招牌的位置
+  const color = (f) => GOLD[f.properties.iso] || REGIONS[keyOf(f)]?.color || PALETTE[hash(f.properties.iso + f.properties.en) % PALETTE.length];
+  // 每张地图在星球上的光环 + 漂浮招牌的位置
   const SPOT = { CN: { lat: 35, lng: 104, blat: 37 }, US: { lat: 39, lng: -98, blat: 41 } };
-  const marked = Object.keys(COUNTRIES).filter((iso) => SPOT[iso]);
+  for (const [code, r] of Object.entries(REGIONS)) SPOT[code] = { lat: r.badge[0], lng: r.badge[1], blat: r.badge[0] + 2 };
+  const marked = Object.keys(COUNTRIES).filter((k) => SPOT[k]);
+  const ringed = ['CN', 'US'];
 
   let hover = null;
   const tip = document.getElementById('globe-tip');
@@ -47,14 +57,18 @@ export function createGlobe(el, world, { onPick, onReady }) {
       globe.polygonCapColor(globe.polygonCapColor()).polygonAltitude(globe.polygonAltitude());
       el.style.cursor = f ? 'pointer' : 'grab';
       if (f) {
-        const n = has(f) ? COUNTRIES[f.properties.iso].spots.length : 0;
-        tip.innerHTML = `${n ? '✨ ' : ''}${countryName(f)}<small>${n ? `已收录 ${n} 处景点 · 点击进入` : '魔法地图绘制中 · 点击看看'}</small>`;
+        const C = COUNTRIES[keyOf(f)];
+        const name = countryName(f);
+        const own = C?.region ? C.spots.filter((s) => s.iso === f.properties.iso).length : 0;
+        tip.innerHTML = !C ? `${name}<small>魔法地图绘制中 · 点击看看</small>`
+          : C.region ? `✨ ${name}<small>${own ? `收录 ${own} 处 · ` : ''}属于「${C.name}」地图（共 ${C.spots.length} 处）· 点击进入</small>`
+            : `✨ ${name}<small>已收录 ${C.spots.length} 处景点 · 点击进入</small>`;
         tip.classList.add('show');
       } else tip.classList.remove('show');
     })
-    .onPolygonClick((f) => onPick(f))
+    .onPolygonClick((f) => onPick(f, keyOf(f)))
     // 中国上空的光环
-    .ringsData(marked.map((iso) => SPOT[iso]))
+    .ringsData(ringed.map((k) => SPOT[k]))
     .ringColor(() => (t) => `rgba(255,214,107,${1 - t})`)
     .ringMaxRadius(9)
     .ringPropagationSpeed(3)
@@ -68,8 +82,10 @@ export function createGlobe(el, world, { onPick, onReady }) {
       const wrap = document.createElement('div');
       const d = document.createElement('div');
       d.className = 'globe-badge';
-      d.textContent = `✨ ${COUNTRIES[m.iso].name} · ${COUNTRIES[m.iso].spots.length} 处景点`;
-      d.onclick = () => onPick(features.find((f) => f.properties.iso === m.iso));
+      const C = COUNTRIES[m.iso];
+      d.textContent = `${C.region ? C.icon : '✨'} ${C.name} · ${C.spots.length}`;
+      if (C.region) d.classList.add('small');
+      d.onclick = () => onPick(null, m.iso);
       wrap.appendChild(d);
       return wrap;
     })
@@ -111,14 +127,14 @@ export function createGlobe(el, world, { onPick, onReady }) {
     refreshLit() {
       globe.pointsData(litIds().map(spotById).filter(Boolean).map((s) => ({ lat: s.lat, lng: s.lng })));
     },
-    flyTo(f, ms = 900) {
+    flyTo(key, f, ms = 900) {
       controls.autoRotate = false;
       hover = null;
       tip.classList.remove('show');
-      const p = f.properties;
       return new Promise((res) => {
-        const at = SPOT[p.iso];
-        globe.pointOfView({ lat: at ? at.lat : p.ly, lng: at ? at.lng : p.lx, altitude: 0.75 }, ms);
+        const at = SPOT[key];
+        const p = f?.properties || {};
+        globe.pointOfView({ lat: at ? at.lat : p.ly, lng: at ? at.lng : p.lx, altitude: COUNTRIES[key]?.region ? 1.3 : 0.75 }, ms);
         setTimeout(res, ms);
       });
     },

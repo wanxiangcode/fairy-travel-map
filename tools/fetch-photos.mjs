@@ -2,7 +2,7 @@
 // 用法：node tools/fetch-photos.mjs          只补缺失的
 //       node tools/fetch-photos.mjs --force  全部重抓
 //       node tools/fetch-photos.mjs --coords 只核对所有景点的坐标（和维基百科词条坐标比较），不下载
-// 中国景点查中文维基，美国景点查英文维基（见 data.js 里的 wikiLang）
+// 中国景点查中文维基，其他地方查英文维基（见 data.js 里的 wikiLang）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -89,6 +89,59 @@ const OVERRIDE = {
   fairbanks: 'Aurora borealis Fairbanks',
   roadtohana: 'Hana Highway waterfall',
   route66: 'Seligman Route 66',
+  namsan: 'N Seoul Tower Namsan',
+  lotteworld: 'Lotte World Magic Island',
+  dordenma: 'Buddha Dordenma Thimphu',
+  burjalarab: 'Burj Al Arab Dubai',
+  louvreabudhabi: 'Louvre Abu Dhabi dome',
+  mia: 'Museum of Islamic Art Doha',
+  qaboosmosque: 'Sultan Qaboos Grand Mosque Muscat',
+  flametowers: 'Flame Towers Baku',
+  hassan2: 'Hassan II Mosque Casablanca',
+  sanmarco: 'Piazza San Marco Venice basilica',
+  hegra: 'Qasr al-Farid Hegra',
+  maligne: 'Spirit Island Maligne Lake',
+  marblecaves: 'Marble Caves General Carrera Lake',
+  kumano: 'Nachi Falls Seiganto-ji pagoda',
+  nagasaki: 'Glover Garden Nagasaki',
+  churaumi: 'Churaumi Aquarium whale shark',
+  jsa: 'Joint Security Area blue buildings',
+  petronas: 'Petronas Twin Towers night',
+  gili: 'Gili Trawangan beach',
+  yakushima: 'Yakushima Shiratani Unsuikyo forest',
+  shiretoko: 'Shiretoko Five Lakes',
+  siargao: 'Siargao Cloud 9 boardwalk',
+  maldives: 'Maldives water villas',
+  sheikhzayed: 'Sheikh Zayed Mosque courtyard',
+  musandam: 'Musandam fjord dhow',
+  pamirhwy: 'Pamir Highway Murghab landscape',
+  disneyparis: null, // 法国没有全景自由，共享资源里几乎没有乐园照片，显示图标
+  montstmichel: 'Le Mont-Saint-Michel 2018',
+  valenciacac: 'Ciutat de les Arts i les Ciencies Hemisferic',
+  mallorca: 'Cala Mallorca beach',
+  skye: 'Old Man of Storr',
+  bluelagoon: 'Blue Lagoon Iceland bathers',
+  palmjumeirah: 'Atlantis The Palm Dubai',
+  warsaw: 'Warsaw Old Town Market Place',
+  mykonos: 'Mykonos windmills Little Venice',
+  knossos: 'Knossos palace north entrance',
+  gem: 'Grand Egyptian Museum building',
+  tassili: "Tassili n'Ajjer rock formations",
+  gardenroute: 'Knysna Heads',
+  nosybe: 'Nosy Be beach',
+  phillipisland: 'Phillip Island Nobbies',
+  kokoda: 'Kokoda Track trail',
+  whistler: 'Whistler Village',
+  cntower: 'CN Tower Toronto skyline',
+  thousandislands: 'Boldt Castle Thousand Islands',
+  ometepe: 'Ometepe Concepcion volcano',
+  panamacanal: 'Miraflores Locks ship',
+  havana: 'Old Havana street classic car',
+  exuma: 'Exuma swimming pigs',
+  lapaz: 'Mi Teleferico La Paz cable car',
+  falklands: 'King penguins Volunteer Point',
+  rottnest: 'Rottnest Island Basin beach',
+  sharkbay: 'Shell Beach Shark Bay',
 };
 const meta = fs.existsSync(OUT) && !force ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

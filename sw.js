@@ -1,11 +1,13 @@
 // 离线缓存（PWA）：
 //  - 照片、字体、第三方库：缓存优先（不常变，第二次打开直接从本地读）
 //  - 页面、脚本、样式、数据：网络优先，断网时用缓存（改了代码刷新就能看到）
-const CACHE = 'fairy-atlas-v4';
+const CACHE = 'fairy-atlas-v5';
 const CORE = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg',
   'vendor/d3.min.js', 'vendor/globe.gl.min.js',
-  'js/main.js', 'js/data.js', 'js/cities.js', 'js/countries/cn.js', 'js/countries/us.js', 'js/map.js', 'js/globe.js', 'js/search.js', 'js/store.js',
+  'js/main.js', 'js/data.js', 'js/cities.js', 'js/regions.js', 'js/countries/cn.js', 'js/countries/us.js',
+  ...['ea', 'sea', 'sa', 'me', 'eu', 'ru', 'af', 'oc', 'ca', 'la', 'sam'].map((r) => `js/countries/${r}.js`),
+  'js/map.js', 'js/globe.js', 'js/search.js', 'js/store.js',
   'data/world.json', 'data/china.json', 'data/usa.json', 'data/photos.json',
 ];
 

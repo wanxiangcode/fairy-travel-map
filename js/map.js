@@ -107,23 +107,39 @@ export function createMap({ canvasEl, markersEl, photos, onSpot, getInsets }) {
     const t0 = performance.now();
     const feats = cfg.features.map(rewind);
     const projection = cfg.makeProjection(W, H, feats);
-    const point = cfg.pointFallback ? cfg.pointFallback(projection) : projection;
+    // 小图（美国的阿拉斯加、夏威夷）：各自的投影，画在本土旁边的框里
+    const insets = cfg.makeInsets ? cfg.makeInsets(W, H, feats, projection) : [];
+    const base = cfg.pointFallback ? cfg.pointFallback(projection) : projection;
+    const point = insets.length ? (ll) => { const i = insets.find((n) => n.has(ll)); return i ? i.projection(ll) : base(ll); } : base;
     const path = d3.geoPath(projection);
+    const insetPaths = insets.map((n) => d3.geoPath(n.projection));
+    const pathFor = (f) => { const i = insets.findIndex((n) => n.match(f)); return i < 0 ? path : insetPaths[i]; };
+    const projFor = (f) => { const i = insets.find((n) => n.match(f)); return i ? i.projection : projection; };
     const provs = feats.filter((f) => !f.properties.decor);
     const decorFeats = feats.filter((f) => f.properties.decor);
     const colors = colorize(provs);
     const landAll = new Path2D();
     const items = provs.map((f, i) => {
       const p2d = new Path2D();
-      path.context(roughContext(p2d))(f);
+      const fp = pathFor(f);
+      fp.context(roughContext(p2d))(f);
+      fp.context(null);
       landAll.addPath(p2d);
-      const b = path.bounds(f);
+      const b = fp.bounds(f);
       const prov = cfg.provOf(f);
       let xy = null;
-      if (f.properties.centroid) xy = projection(f.properties.centroid);
-      if (!xy) xy = largestCentroid(f, path);
-      return { f, p2d, color: colors[i], bbox: [b[0][0] - 4, b[0][1] - 4, b[1][0] + 4, b[1][1] + 4], prov, label: prov, xy, area: path.area(f), lit: false };
+      if (f.properties.centroid) xy = projFor(f)(f.properties.centroid);
+      if (!xy) xy = largestCentroid(f, fp);
+      return { f, p2d, color: colors[i], bbox: [b[0][0] - 4, b[0][1] - 4, b[1][0] + 4, b[1][1] + 4], prov, label: prov, xy, area: fp.area(f), lit: false };
     }).filter((it) => Number.isFinite(it.bbox[0]));
+    // 周边不属于这张地图的国家：画成淡淡的灰紫色陆地，只当背景
+    let context = null;
+    if (cfg.context?.length) {
+      context = new Path2D();
+      for (const f of cfg.context) path.context(context)(f);
+      path.context(null);
+    }
+    const frames = insets.map((n) => n.box);
     const decor = new Path2D();
     for (const f of decorFeats) path.context(decor)(f);
     path.context(null);
@@ -151,7 +167,7 @@ export function createMap({ canvasEl, markersEl, photos, onSpot, getInsets }) {
       }
     }
     const deco = (cfg.deco || []).map(([e, lng, lat]) => ({ e, xy: point([lng, lat]) })).filter((d) => d.xy);
-    const scene = { key, cfg, projection, point, items, landAll, decor, grat, links, cities, bounds: [x0, y0, x1 + 12, y1 + 16], deco, litKey: null };
+    const scene = { key, cfg, projection, point, items, landAll, decor, grat, links, cities, context, frames, bounds: [x0, y0, x1 + 12, y1 + 16], deco, litKey: null };
     scenes.set(key, scene);
     updateLit(scene);
     scene.ms = Math.round(performance.now() - t0);
@@ -206,6 +222,26 @@ export function createMap({ canvasEl, markersEl, photos, onSpot, getInsets }) {
       ctx.lineWidth = 1 / k;
       ctx.setLineDash([3 / k, 6 / k]);
       ctx.stroke(sc.grat);
+      ctx.setLineDash([]);
+    }
+    // 周边国家（背景）
+    if (sc.context) {
+      ctx.fillStyle = 'rgba(232,226,244,.85)';
+      ctx.fill(sc.context);
+      ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      ctx.lineWidth = 1.2 / k;
+      ctx.stroke(sc.context);
+    }
+    // 小图的框（阿拉斯加、夏威夷）
+    for (const [[bx0, by0], [bx1, by1]] of sc.frames) {
+      ctx.beginPath();
+      ctx.roundRect(bx0, by0, bx1 - bx0, by1 - by0, 14);
+      ctx.fillStyle = 'rgba(255,255,255,.22)';
+      ctx.fill();
+      ctx.setLineDash([7 / k, 5 / k]);
+      ctx.strokeStyle = 'rgba(155,138,214,.6)';
+      ctx.lineWidth = 1.6 / k;
+      ctx.stroke();
       ctx.setLineDash([]);
     }
     {

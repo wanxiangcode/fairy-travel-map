@@ -1,7 +1,8 @@
 import { TAGS, SUPER, GROUPS, COUNTRIES } from './data.js';
 import { isLit, toggleLit, litIds, litCount, onLitChange } from './store.js';
 import { search, recommend, spotById } from './search.js';
-import { createGlobe, countryName } from './globe.js';
+import { createGlobe, countryName, mapKey } from './globe.js';
+import { REGIONS } from './regions.js';
 import { createMap, spotColor } from './map.js';
 import { CITIES, LINKS } from './cities.js';
 
@@ -128,14 +129,57 @@ const MAPCFG = {
   US: {
     graticule: false,
     deco: [['🐋', -127, 35], ['🐙', -126.5, 44], ['⛵', -68.5, 37.5], ['🐬', -89, 26.8], ['🦭', -66, 42.5]],
-    // 左边多留一点，阿拉斯加和夏威夷不要压到罗盘
-    makeProjection: (W, H, feats) => d3.geoAlbersUsa().fitExtent([[130, 90], [W - 40, H - 30]], { type: 'FeatureCollection', features: feats }),
-    // 阿拉斯加/夏威夷以外的海面坐标，用本土的阿尔伯斯投影来算
-    pointFallback: (p) => { const alt = d3.geoAlbers().scale(p.scale()).translate(p.translate()); return (ll) => p(ll) || alt(ll); },
+    // 本土靠右，左边一列放阿拉斯加（上）和夏威夷（下）两个带框的小图
+    makeProjection: (W, H, feats) => {
+      const col = Math.max(150, Math.min(300, (W - 80) * 0.24));
+      const lower48 = feats.filter((f) => !US_INSET[f.properties.en]);
+      return d3.geoAlbers().fitExtent([[40 + col + 20, 90], [W - 40, H - 30]], { type: 'FeatureCollection', features: lower48 });
+    },
+    makeInsets: (W, H, feats, main) => {
+      const col = Math.max(150, Math.min(300, (W - 80) * 0.24));
+      const lower48 = { type: 'FeatureCollection', features: feats.filter((f) => !US_INSET[f.properties.en]) };
+      const [[mx0, my0], [, my1]] = d3.geoPath(main).bounds(lower48);
+      const x1 = mx0 - 16; const x0 = Math.max(24, x1 - col);
+      const mh = my1 - my0;
+      const boxes = { Alaska: [[x0, my0 + mh * 0.02], [x1, my0 + mh * 0.56]], Hawaii: [[x0, my0 + mh * 0.62], [x1, my1]] };
+      return Object.entries(US_INSET).map(([en, d]) => {
+        const box = boxes[en];
+        const pad = [[box[0][0] + 10, box[0][1] + 10], [box[1][0] - 10, box[1][1] - 10]];
+        const projection = d.make().fitExtent(pad, { type: 'MultiPoint', coordinates: d.fit }).clipExtent(box);
+        return { box, projection, match: (f) => f.properties.en === en, has: d.has };
+      });
+    },
     provOf: (f) => f.properties.name,
     placeholder: '搜景点、州名或英文名，如「峡谷 犹他」',
   },
 };
+// 美国的两个小图：各自的投影、要装下的范围、哪些坐标属于它
+const US_INSET = {
+  Alaska: {
+    make: () => d3.geoConicEqualArea().rotate([154, 0]).center([-2, 58.5]).parallels([55, 65]),
+    fit: [[-168, 54], [-130, 55.5], [-141, 70.5], [-166, 68.8]],
+    has: ([lng, lat]) => lat > 51 && (lng < -129 || lng > 170),
+  },
+  Hawaii: {
+    make: () => d3.geoConicEqualArea().rotate([157, 0]).center([-3, 19.9]).parallels([8, 18]),
+    fit: [[-160.4, 22.3], [-154.8, 18.9]],
+    has: ([lng, lat]) => lat > 18 && lat < 23.5 && lng < -154 && lng > -161,
+  },
+};
+// 其他地区：等积方位投影，中心对准地区中心；周边国家画成灰色背景
+for (const [code, r] of Object.entries(REGIONS)) {
+  const pts = r.fit.length === 2
+    ? (() => { const [[w, s], [e, n]] = r.fit; const mx = (w + e) / 2; const my = (s + n) / 2; return [[w, s], [mx, s], [e, s], [e, my], [e, n], [mx, n], [w, n], [w, my]]; })()
+    : r.fit;
+  MAPCFG[code] = {
+    graticule: true,
+    deco: r.deco || [],
+    makeProjection: (W, H) => d3.geoAzimuthalEqualArea().rotate([-r.center[0], -r.center[1]]).fitExtent(FIT_BOX(W, H), { type: 'MultiPoint', coordinates: pts }),
+    provOf: (f) => f.properties.name,
+    placeholder: `搜景点、国家或英文名，如「${r.hint || '城堡'}」`,
+    members: new Set(r.members),
+  };
+}
 const geoCache = {};
 const cfgCache = {};
 function cfgFor(iso, f) {
@@ -145,6 +189,8 @@ function cfgFor(iso, f) {
     const M = MAPCFG[iso];
     cfgCache[iso] = (geoCache[iso] ||= fetch(C.geo).then((r) => r.json())).then((gj) => ({
       ...M, iso, spots: C.spots, features: M.prep ? M.prep(gj) : gj.features, cities: CITIES[iso] || [], links: LINKS[iso] || [],
+      // 地区地图：不属于这个地区的国家当灰色背景（用星球的低精度国界就够了）
+      context: M.members ? world.features.filter((w) => !M.members.has(w.properties.iso) && w.properties.iso !== 'AQ') : null,
     }));
   } else {
     const p = f.properties;
@@ -168,16 +214,18 @@ function prewarm() {
 
 // ---------------- 星球 ----------------
 const globe = createGlobe($('#globe'), world, {
-  onPick: (f) => enterCountry(f),
+  onPick: (f, key) => enterCountry(key || f.properties.iso, { f }),
   onReady: () => { hideSplash(); prewarm(); },
 });
 setTimeout(hideSplash, 6000); // 万一 WebGL 很慢，也别让加载页一直挡着
 
-async function enterCountry(f, instant = false) {
-  const iso = f.properties.iso;
+// key：地图代码（CN、US 或地区代码如 EU）；没有景点的国家（南极洲等）就用它自己的国家代码
+async function enterCountry(key, { f = null, instant = false } = {}) {
+  const iso = key;
   const C = COUNTRIES[iso];
+  f ||= worldFeature(iso);
   const cfgP = cfgFor(iso, f);
-  if (!instant) await globe.flyTo(f);
+  if (!instant) await globe.flyTo(iso, f);
   const go = async () => {
     const cfg = await cfgP;
     globe.pause();
@@ -188,6 +236,7 @@ async function enterCountry(f, instant = false) {
     state.country = iso;
     state.keys.clear(); state.text = ''; $('#q').value = '';
     $('#country-name').textContent = C ? C.name : countryName(f);
+    $('#country-name').parentElement.dataset.icon = C?.icon || '';
     $('#country-sub').textContent = C ? `已收录 ${C.spots.length} 处景点 · 滚轮放大发现更多` : '魔法地图绘制中';
     $('#q').placeholder = cfg.placeholder || '';
     $('#soon').hidden = !!C;
@@ -213,15 +262,15 @@ async function backToGlobe() {
 
 // 打开任意国家的景点：不在当前国家就先切过去
 async function goToSpot(s) {
-  if (s.country !== state.country) await enterCountry(worldFeature(s.country), true);
+  if (s.country !== state.country) await enterCountry(s.country, { instant: true });
   openDetail(s);
 }
 
 $('#back').onclick = backToGlobe;
-$('#go-china').onclick = () => enterCountry(worldFeature('CN'));
-$('#go-usa').onclick = () => enterCountry(worldFeature('US'));
-$('#soon-china').onclick = () => enterCountry(worldFeature('CN'), true);
-$('#soon-usa').onclick = () => enterCountry(worldFeature('US'), true);
+$('#go-china').onclick = () => enterCountry('CN');
+$('#go-usa').onclick = () => enterCountry('US');
+$('#soon-china').onclick = () => enterCountry('CN', { instant: true });
+$('#soon-usa').onclick = () => enterCountry('US', { instant: true });
 $('#zoom-in').onclick = () => map.zoomBy(1.8);
 $('#zoom-out').onclick = () => map.zoomBy(1 / 1.8);
 $('#zoom-home').onclick = () => map.home();
@@ -316,7 +365,7 @@ function showResults(mode, res) {
       ? countries.map((c) => {
         const cs = spots.filter((s) => s.country === c);
         const provs = [...new Set(cs.map((s) => s.prov))];
-        return (countries.length > 1 ? `<li class="country-h">${c === 'CN' ? '🏮' : '🗽'} ${COUNTRIES[c].name}</li>` : '')
+        return (countries.length > 1 ? `<li class="country-h">${COUNTRIES[c].icon} ${COUNTRIES[c].name}</li>` : '')
           + provs.map((p) => `<li class="prov-h">📍 ${p}</li>` + cs.filter((s) => s.prov === p).map((s) => itemHtml(s)).join('')).join('');
       }).join('')
       : '<li class="empty">✨ 还没有点亮的地方<br><br>打开任意景点卡片，<br>点「我去过」就能点亮它</li>';
@@ -403,7 +452,7 @@ function renderReco() {
     </div>`).join('');
 }
 $('#btn-reco').onclick = () => {
-  if (!COUNTRIES[state.country]) return toast('先去中国或美国地图看看吧');
+  if (!COUNTRIES[state.country]) return toast('先去有景点的地图看看吧');
   const r = $('#reco');
   if (r.hidden) { renderReco(); r.hidden = false; } else r.hidden = true;
 };
@@ -441,8 +490,9 @@ if (new URLSearchParams(location.search).has('debug')) window.__fairy = { map, g
 
 // 直接打开 #CN、#US 等地址时跳过星球
 const start = location.hash.slice(1);
-if (start && worldFeature(start)) {
-  await enterCountry(worldFeature(start), true);
+const startKey = COUNTRIES[start] ? start : worldFeature(start) ? (mapKey(start) || start) : null;
+if (startKey) {
+  await enterCountry(startKey, { instant: true });
   hideSplash();
 }
 
