@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>童话旅行图鉴 · Fairy Atlas</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌏</text></svg>">
+  <meta name="theme-color" content="#2a1f5c">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="data/world.json" as="fetch" crossorigin>
+  <link rel="modulepreload" href="js/main.js">
+  <style>
+    /* 加载页：样式写在这里，页面一打开就能显示，不用等任何文件 */
+    #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; text-align: center;
+      background: radial-gradient(ellipse at 50% 40%, #4b3a8f, #1b1440 70%); color: #fff6e0; transition: opacity .6s; }
+    #splash.gone { opacity: 0; pointer-events: none; }
+    #splash .orb { width: 92px; height: 92px; margin: 0 auto 18px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #fff 0 8%, #ffd6ec 20%, #9fd8ff 55%, #6a5acd 100%);
+      box-shadow: 0 0 40px rgba(255, 200, 240, .6); animation: orb 1.6s ease-in-out infinite; }
+    #splash p { font: 18px/1.6 system-ui, sans-serif; letter-spacing: .2em; opacity: .85; }
+    @keyframes orb { 50% { transform: translateY(-10px) scale(1.04); box-shadow: 0 0 60px rgba(255, 220, 150, .8); } }
+  </style>
+  <link rel="stylesheet" href="vendor/fonts/zcool-kuaile/400.css">
+  <link rel="stylesheet" href="vendor/fonts/ma-shan-zheng/400.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="splash"><div><div class="orb"></div><p>✨ 小星球正在醒来…</p></div></div>
+  <canvas id="stars"></canvas>
+
+  <!-- 星球 -->
+  <section id="globe-view" class="view active">
+    <div id="globe"></div>
+    <header class="globe-title">
+      <h1>童话旅行图鉴</h1>
+      <p>转动小星球，点一个国度，开始你的旅程</p>
+    </header>
+    <div id="globe-tip" class="globe-tip"></div>
+    <div class="globe-foot">
+      <span class="pill" id="globe-lit">🌟 还没有点亮的足迹</span>
+      <button class="pill btn" id="go-china">🏮 去中国</button>
+      <button class="pill btn" id="go-usa">🗽 去美国</button>
+    </div>
+  </section>
+
+  <!-- 国家地图 -->
+  <section id="map-view" class="view">
+    <canvas id="map" aria-label="国家地图"></canvas>
+    <svg id="compass" viewBox="-50 -64 100 114" aria-hidden="true">
+      <circle r="44" fill="rgba(255,250,240,.6)" stroke="#fff" stroke-width="3"/>
+      <circle r="36" fill="none" stroke="#c7b5ff" stroke-dasharray="2 4"/>
+      <polygon points="0,-34 5.7,-5.7 34,0 5.7,5.7 0,34 -5.7,5.7 -34,0 -5.7,-5.7" fill="#ffd66b" stroke="#fff" stroke-width="1.5"/>
+      <polygon points="14,-14 2.5,0 14,14 0,2.5 -14,14 -2.5,0 -14,-14 0,-2.5" fill="#ff9fcb"/>
+      <text y="-50" text-anchor="middle" font-size="15" fill="#6b5a92">北</text>
+    </svg>
+    <div id="markers"></div>
+    <div class="clouds" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <div class="topbar">
+      <div class="left">
+        <button class="pill btn" id="back" title="回到星球">🌍 回到星球</button>
+        <div class="cartouche">
+          <div class="ribbon"><span id="country-name">中国</span></div>
+          <small id="country-sub">已收录 0 处景点</small>
+        </div>
+      </div>
+      <div class="right">
+        <div class="searchbox">
+          <span>🔍</span>
+          <input id="q" type="search" placeholder="搜景点、省份，或输入「雪山 西藏」" autocomplete="off">
+        </div>
+        <button class="pill btn" id="btn-lit" title="我的足迹">🌟 <b id="lit-count">0</b></button>
+      </div>
+    </div>
+    <!-- 关键词：平时收成一个小标签，鼠标移到顶部附近时展开 -->
+    <div class="kw" id="kw">
+      <button class="kw-tab" id="kw-tab" type="button"></button>
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <aside id="results" class="panel left" hidden>
+      <header>
+        <div>
+          <h3 id="res-title">搜索结果</h3>
+          <small id="res-sub"></small>
+        </div>
+        <button class="x" id="res-close" title="关闭">×</button>
+      </header>
+      <ol id="res-list"></ol>
+    </aside>
+
+    <aside id="detail" class="panel right" hidden>
+      <button class="x" id="detail-close" title="关闭">×</button>
+      <div id="detail-body"></div>
+    </aside>
+
+    <div id="reco" class="reco" hidden>
+      <header>
+        <h3>🔮 猜你喜欢</h3>
+        <button class="x" id="reco-close" title="关闭">×</button>
+      </header>
+      <div id="reco-list"></div>
+    </div>
+
+    <div class="hud">
+      <button class="pill btn" id="btn-reco">🔮 猜你喜欢</button>
+      <div class="zoom">
+        <button id="zoom-in" title="放大">＋</button>
+        <button id="zoom-out" title="缩小">－</button>
+        <button id="zoom-home" title="看全图">⌂</button>
+      </div>
+    </div>
+
+    <div id="soon" class="soon" hidden>
+      <div class="scroll">
+        <div class="quill">🪶</div>
+        <h3>这片土地的魔法地图还在绘制中…</h3>
+        <p>小精灵们正在一笔一笔地画上它的山川与古城。<br>目前已经画好的是 <b>中国</b> 和 <b>美国</b>，快去看看吧！</p>
+        <button class="pill btn" id="soon-china">🏮 去中国看看</button>
+        <button class="pill btn" id="soon-usa">🗽 去美国看看</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="portal" aria-hidden="true"></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/d3.min.js" defer></script>
+  <script src="vendor/globe.gl.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
